@@ -1,0 +1,15 @@
+V5.2 XFIX BUILD CHECK
+
+[OK] no xvfb-run
+[OK] direct Xvfb
+[OK] X socket wait
+[OK] Xvfb failure log
+[OK] x11vnc check
+[OK] websockify check
+[OK] nginx check
+[OK] app launch
+[OK] Docker display
+[OK] Docker entrypoint
+[OK] Railway start
+[OK] bash -n start.sh
+[OK] app.py py_compile

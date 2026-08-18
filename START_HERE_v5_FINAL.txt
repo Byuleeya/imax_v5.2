@@ -1,0 +1,292 @@
+CGV 용산 IMAX Auto-Hold v5 FINAL
+====================================
+
+최종 사양
+---------
+- 영화: 오디세이
+- 극장: CGV 용산아이파크몰 IMAX
+- 시작 감시일: 2026-08-26
+- 날짜 순차 감시:
+  8/26 OPEN → 처리 → 8/27 감시 → 8/27 OPEN → 8/28 ...
+- 2명 / 반드시 실제 2석 연석
+- 13-14, 31-32처럼 통로를 건너는 번호 연속좌석은 연석으로 인정하지 않음
+- 최근 용아맥 좌석 가이드 기반 좌석 품질 ranking
+- 같은 등급에서는 수평 중앙에 가까운 2석 우선
+- 로그인 완료 상태에서만 오픈 감시 시작
+- 로그인 세션을 감시 도중에도 미리 유지/복구
+- CGV-direct + relay 이중 감시
+- 한쪽 429/403/timeout 발생 시 해당 경로만 backoff
+- 최종 결제 버튼은 자동으로 누르지 않음
+
+
+============================================================
+1. GitHub에 올릴 파일
+============================================================
+
+아래 5개만 있으면 배포됩니다.
+
+app.py
+requirements.txt
+Dockerfile
+start.sh
+railway.json
+
+.env.example은 참고용입니다.
+START_HERE_v5_FINAL.txt도 GitHub에 올릴 필요는 없습니다.
+
+
+============================================================
+2. Railway는 v3와 별도 서비스 권장
+============================================================
+
+기존 v3 알림기는 그대로 두고,
+v5는 Chromium/noVNC까지 실행하므로 별도 Railway service로 만드는 것을 권장합니다.
+
+승인받은 고정 IP를 사용해야 한다면 Railway Static Outbound IP가 필요합니다.
+
+
+============================================================
+3. Railway Variables
+============================================================
+
+Variables → Raw Editor에 아래 형식으로 입력합니다.
+
+TELEGRAM_BOT_TOKEN=실제_텔레그램_봇토큰
+TELEGRAM_CHAT_ID=실제_CHAT_ID
+
+START_DATE=20260826
+TARGET_MOVIE=오디세이
+THEATER_ID=0013
+THEATER_NAME=용산아이파크몰
+TARGET_FORMAT=IMAX
+
+PARTY_SIZE=2
+TICKET_TYPE=일반
+
+SOURCE_INTERVAL_SECONDS=3.0
+STAGGER_SECONDS=1.5
+REQUEST_TIMEOUT_SECONDS=3.5
+
+CENTRAL_BLOCK_MIN=14
+CENTRAL_BLOCK_MAX=31
+CORE_CENTER_MIN=16
+CORE_CENTER_MAX=29
+THEATER_CENTER_SEAT=23
+ROW_TIE_ORDER=I,H,J,G,K,F,L,M,N,O,P,E,D,C,B,A
+
+SHOWTIME_POLICY=MAX_SEATS_THEN_EARLIEST
+
+REQUIRE_LOGIN_BEFORE_MONITOR=true
+SESSION_KEEPALIVE_SECONDS=90
+LOGIN_HEALTHCHECK_SECONDS=120
+LOGIN_RETRY_SECONDS=10
+
+# 자동 로그인을 원하면 Railway Variables에만 입력
+CGV_ID=본인_CGV_ID
+CGV_PASSWORD=본인_CGV_PASSWORD
+
+# 처음에는 반드시 테스트 모드
+DRY_RUN=true
+AUTO_HOLD=false
+
+REMOTE_USER=viewer
+REMOTE_PASSWORD=길고_랜덤한_원격접속_비밀번호
+
+PROFILE_DIR=/data/cgv-profile
+SCREENSHOT_DIR=/data/screenshots
+
+
+============================================================
+4. 로그인 동작
+============================================================
+
+v5가 시작되면 먼저 Chromium을 실행합니다.
+
+1) /data/cgv-profile에 기존 로그인 세션이 살아 있으면
+   → 그 세션을 그대로 사용
+
+2) 로그아웃 상태이고 CGV_ID / CGV_PASSWORD가 설정되어 있으면
+   → 평범한 로그인 폼에 ID/PW를 입력
+   → 로그인 버튼 클릭
+   → 로그인 성공 여부 확인
+
+3) CAPTCHA / 추가 인증 / 로그인 UI 변경 등으로 자동 로그인이 안 되면
+   → 우회하지 않음
+   → Telegram으로 원격 로그인 필요 알림
+   → 사용자가 noVNC에서 직접 로그인
+   → 로그인 확인 후 감시 시작
+
+중요:
+예매 OPEN을 먼저 감지하고 로그인하는 것이 아닙니다.
+로그인이 확인된 상태에서만 OPEN 감시 루프가 시작됩니다.
+
+
+============================================================
+5. 로그인 세션 유지
+============================================================
+
+기본값:
+
+SESSION_KEEPALIVE_SECONDS=90
+LOGIN_HEALTHCHECK_SECONDS=120
+
+감시 중에도 로그인 상태를 미리 확인합니다.
+
+로그인이 풀리면:
+- Telegram 경고
+- 자동 로그인 복구 시도
+- 실패하면 원격 수동 로그인 대기
+- 로그인 복구 후 감시 재개
+
+따라서 OPEN 시점의 로그인 지연을 최소화합니다.
+
+
+============================================================
+6. Railway Volume
+============================================================
+
+v5 서비스에 Volume을 만들고 Mount Path를:
+
+/data
+
+로 지정합니다.
+
+이곳에:
+- Chromium 로그인 profile
+- 쿠키 / 세션
+- screenshot
+
+이 저장됩니다.
+
+
+============================================================
+7. Remote Browser
+============================================================
+
+Railway Service:
+Settings → Networking → Public Networking → Generate Domain
+
+예:
+https://xxxxx.up.railway.app
+
+그다음 Variables에:
+
+REMOTE_DESKTOP_URL=https://xxxxx.up.railway.app/vnc.html?path=websockify
+
+추가.
+
+접속 시:
+Username = REMOTE_USER
+Password = REMOTE_PASSWORD
+
+
+============================================================
+8. 좌석 ranking
+============================================================
+
+2석 연석을 한 쌍으로 평가합니다.
+
+대략적인 품질 순위:
+
+Tier 0
+H/I + 중앙 핵심 16~29
+
+Tier 1
+G/J + 중앙 핵심 16~29
+
+Tier 2
+H/I + 중앙블록 14~31 외곽
+
+Tier 3
+K + 중앙 핵심
+
+Tier 4
+G/J/K + 중앙블록 외곽
+
+그 이후
+F/L/M 중앙 → 뒤쪽 중앙 → I열 이후 괜찮은 사이드 → 기피 좌석
+
+같은 Tier라면:
+1. 두 좌석의 중심이 상영관 수평 중앙(23번 부근)에 가까운 쌍
+2. 열 tie-break
+3. 좌석번호
+
+순입니다.
+
+
+============================================================
+9. 통로를 건너는 가짜 연석 차단
+============================================================
+
+LEFT   : 13번 이하
+CENTER : 14~31
+RIGHT  : 32번 이상
+
+따라서:
+
+12-13 = 가능
+13-14 = 불가능 (통로)
+14-15 = 가능
+30-31 = 가능
+31-32 = 불가능 (통로)
+32-33 = 가능
+
+
+============================================================
+10. DRY RUN
+============================================================
+
+첫 배포는:
+
+DRY_RUN=true
+AUTO_HOLD=false
+
+상태로 둡니다.
+
+오픈 회차를 찾으면:
+- 로그인된 상태로 예매페이지 진입
+- 좌석 화면 진입
+- 2석 연석 후보 분석
+- 가장 좋은 후보 계산
+- Telegram screenshot 전송
+- 좌석은 실제 클릭하지 않음
+
+좌석 DOM과 후보가 정상인지 확인하는 단계입니다.
+
+
+============================================================
+11. 실제 홀딩 활성화
+============================================================
+
+DRY RUN이 정상이라고 확인한 후:
+
+DRY_RUN=false
+AUTO_HOLD=true
+
+로 변경하여 redeploy합니다.
+
+그 이후:
+
+OPEN
+→ 이미 로그인된 브라우저로 즉시 예매 진입
+→ 2석 연석 자동 선택
+→ 안전한 좌석 선택 완료/다음 단계 진행
+→ 최종 결제 단계 앞에서 정지
+→ Telegram screenshot/상태 전송
+
+최종 결제 버튼은 자동 클릭하지 않습니다.
+
+
+============================================================
+12. 보안
+============================================================
+
+실제:
+CGV_ID
+CGV_PASSWORD
+TELEGRAM_BOT_TOKEN
+REMOTE_PASSWORD
+
+는 GitHub / app.py / 채팅에 넣지 않습니다.
+
+Railway Variables에만 입력합니다.
